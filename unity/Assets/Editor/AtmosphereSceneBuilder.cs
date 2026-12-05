@@ -405,7 +405,7 @@ public static class AtmosphereSceneBuilder
 
         // 掴むためのコンポーネント（両手持ち可、追従は KatanaController が行う）
         XRGrabInteractable grab = katana.AddComponent<XRGrabInteractable>();
-        grab.selectMode = XRBaseInteractable.SelectMode.Multiple;
+        grab.selectMode = InteractableSelectMode.Multiple;
         grab.trackPosition = false;
         grab.trackRotation = false;
 

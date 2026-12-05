@@ -1,5 +1,6 @@
 using System.Collections;
 using UnityEngine;
+using UnityEngine.UI;
 
 /// <summary>
 /// 稽古用の的（ダミー）。
@@ -9,6 +10,8 @@ using UnityEngine;
 /// </summary>
 public class TargetDummy : MonoBehaviour
 {
+    public float HpRatio => Mathf.Clamp01(hp / maxHp);
+    public bool IsDown => isDown;
     [Header("体力")]
     [Tooltip("最大HP")]
     [SerializeField] private float maxHp = 100f;
@@ -36,6 +39,12 @@ public class TargetDummy : MonoBehaviour
 
     private Collider[] colliders;
 
+    // HPバーとダメージ表示
+    private Canvas hpCanvas;
+    private Image hpFill;
+    private Text damageText;
+    private float damageTextUntil;
+
     private void Awake()
     {
         hp = maxHp;
@@ -52,6 +61,65 @@ public class TargetDummy : MonoBehaviour
         }
 
         colliders = GetComponentsInChildren<Collider>();
+        BuildHpBar();
+    }
+
+    /// <summary>頭上にHPバーとダメージ数字のキャンバスを作る</summary>
+    private void BuildHpBar()
+    {
+        var canvasObj = new GameObject("HpBar");
+        canvasObj.transform.SetParent(transform, false);
+        canvasObj.transform.localPosition = new Vector3(0f, 2.15f, 0f);
+        hpCanvas = canvasObj.AddComponent<Canvas>();
+        hpCanvas.renderMode = RenderMode.WorldSpace;
+        hpCanvas.GetComponent<RectTransform>().sizeDelta = new Vector2(1.2f, 0.45f);
+        canvasObj.transform.localScale = Vector3.one * 0.01f;
+        // サイズ調整：1.2m x 0.45m 相当になるよう RectTransform を大きく取る
+        hpCanvas.GetComponent<RectTransform>().sizeDelta = new Vector2(120f, 45f);
+
+        // 背景（黒）
+        var bg = new GameObject("Bg");
+        bg.transform.SetParent(canvasObj.transform, false);
+        var bgImage = bg.AddComponent<Image>();
+        bgImage.color = new Color(0f, 0f, 0f, 0.65f);
+        var bgRect = bg.GetComponent<RectTransform>();
+        bgRect.sizeDelta = new Vector2(110f, 14f);
+        bgRect.anchoredPosition = new Vector2(0f, -12f);
+
+        // HPバー本体（深紅）
+        var fill = new GameObject("Fill");
+        fill.transform.SetParent(bg.transform, false);
+        hpFill = fill.AddComponent<Image>();
+        hpFill.color = new Color(0.85f, 0.12f, 0.2f, 0.95f);
+        var fillRect = fill.GetComponent<RectTransform>();
+        fillRect.anchorMin = new Vector2(0f, 0.5f);
+        fillRect.anchorMax = new Vector2(0f, 0.5f);
+        fillRect.pivot = new Vector2(0f, 0.5f);
+        fillRect.sizeDelta = new Vector2(106f, 10f);
+        fillRect.anchoredPosition = new Vector2(2f, 0f);
+
+        // ダメージ数字
+        var textObj = new GameObject("DamageText");
+        textObj.transform.SetParent(canvasObj.transform, false);
+        damageText = textObj.AddComponent<Text>();
+        damageText.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        damageText.fontSize = 28;
+        damageText.fontStyle = FontStyle.Bold;
+        damageText.alignment = TextAnchor.MiddleCenter;
+        damageText.color = new Color(1f, 0.85f, 0.3f);
+        var textRect = textObj.GetComponent<RectTransform>();
+        textRect.sizeDelta = new Vector2(120f, 34f);
+        textRect.anchoredPosition = new Vector2(0f, 12f);
+        damageText.text = "";
+    }
+
+    private void RefreshHpBar()
+    {
+        if (hpFill != null)
+        {
+            float ratio = Mathf.Clamp01(hp / maxHp);
+            hpFill.rectTransform.sizeDelta = new Vector2(106f * ratio, 10f);
+        }
     }
 
     /// <summary>
@@ -65,6 +133,13 @@ public class TargetDummy : MonoBehaviour
         invulnerableUntil = Time.time + invulnerableTime;
 
         hp -= damage;
+        RefreshHpBar();
+        AudioManager.PlayHit();
+        if (damageText != null)
+        {
+            damageText.text = damage.ToString("F0");
+            damageTextUntil = Time.time + 0.9f;
+        }
         Debug.Log($"[TargetDummy] {name} に {damage:F0} ダメージ（残りHP {Mathf.Max(hp, 0f):F0} / {maxHp:F0}）");
 
         // 斬られた方向へぐらつく（水平方向だけ使う）
@@ -89,6 +164,19 @@ public class TargetDummy : MonoBehaviour
 
     private void Update()
     {
+        // HPバーを常にプレイヤーの方へ向ける
+        if (hpCanvas != null && Camera.main != null)
+        {
+            Vector3 toCam = hpCanvas.transform.position - Camera.main.transform.position;
+            toCam.y = 0f;
+            if (toCam.sqrMagnitude > 0.001f)
+                hpCanvas.transform.rotation = Quaternion.LookRotation(toCam.normalized, Vector3.up);
+        }
+        if (damageText != null && damageText.text != "" && Time.time > damageTextUntil)
+        {
+            damageText.text = "";
+        }
+
         // バネのように揺れて戻る簡易シミュレーション
         // spring: 元に戻ろうとする力 / damping: 揺れを止めようとする力
         float spring = -wobbleAmount * 60f;
@@ -151,6 +239,7 @@ public class TargetDummy : MonoBehaviour
 
         // 復活：HP・姿勢・当たり判定を元に戻す
         hp = maxHp;
+        RefreshHpBar();
         wobbleAmount = 0f;
         wobbleVelocity = 0f;
         transform.rotation = baseRotation;
